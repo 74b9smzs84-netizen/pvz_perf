@@ -4,7 +4,6 @@ import { Dat64Editor } from '../saves/Dat64Editor';
 import { Dat64Bridge } from '../saves/Dat64Bridge';
 import { inputDevice, KeyCode } from '@kit.InputKit';
 import { inputMethod } from '@kit.IMEKit';
-import { deviceInfo } from '@kit.BasicServicesKit';
 
 interface GameHost {
   start(surfaceId: string, dataRoot: string, vulkanVersion: string): void;
@@ -83,14 +82,6 @@ struct Index {
   @State needsPak: boolean = false;
   @State importingPak: boolean = false;
   private saveBridge?: Dat64Bridge;
-  private readonly showLauncher: boolean = deviceInfo.deviceType !== '2in1';
-  private autoStartPending: boolean = true;
-
-  private startOnDesktop(): void {
-    if (!this.showLauncher && this.autoStartPending && this.foreground) {
-      this.launchSelectedBackend();
-    }
-  }
 
   private abilityContext(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -114,7 +105,6 @@ struct Index {
     } catch (_) {}
     this.needsPak = !this.bundledPak && !fs.accessSync(context.filesDir + '/main.pak64');
     this.policyReady = true;
-    this.startOnDesktop();
   }
 
   private async importPak(): Promise<void> {
@@ -153,7 +143,6 @@ struct Index {
       }
       await fs.rename(temporary, destination);
       this.needsPak = false;
-      this.autoStartPending = true;
       this.message = '';
     } catch (error) {
       this.message = '导入失败：' + (error as Error).message;
@@ -161,7 +150,6 @@ struct Index {
       try { if (fs.accessSync(temporary)) fs.unlinkSync(temporary); } catch (_) {}
       this.importingPak = false;
     }
-    this.startOnDesktop();
   }
 
   private openSaves(): void {
@@ -221,7 +209,6 @@ struct Index {
       this.message = (error as Error).message;
       return;
     }
-    this.autoStartPending = false;
     this.launcherOpen = false;
     this.message = '正在加载本地游戏资源…';
     this.startGame(game, ++this.generation).catch((error: Error) => {
@@ -265,14 +252,13 @@ struct Index {
       this.showKeyboard(false);
       return;
     }
-    this.startOnDesktop();
     const game = this.game;
     if (!game || !this.nativeStarted) return;
     this.timer = setInterval(() => {
       this.showKeyboard(this.keyboardDevicesReady && game.isEditing() && !this.hardwareKeyboard);
       const error = game.status();
       this.message = error.length > 0 ?
-        (this.compatibilityAllowed && this.showLauncher ? error : error.replace('，请选择 Vulkan 1.0。', '。')) : game.startupStatus();
+        (this.compatibilityAllowed ? error : error.replace('，请选择 Vulkan 1.0。', '。')) : game.startupStatus();
       if (error.length > 0) {
         clearInterval(this.timer);
         this.timer = -1;
@@ -396,7 +382,6 @@ struct Index {
     this.game = undefined;
     this.surfaceReady = false;
     this.launcherOpen = true;
-    this.autoStartPending = true;
   }
 
   @Builder
@@ -425,7 +410,6 @@ struct Index {
           if (!context) { this.message = '鸿蒙原生游戏库加载失败'; return; }
           this.game = context as GameHost;
           this.surfaceReady = true;
-          this.startOnDesktop();
         })
         .onDestroy(() => this.detach())
         .hitTestBehavior(HitTestMode.None)
@@ -449,15 +433,9 @@ struct Index {
             this.game?.touch(kind, point.id, this.getUIContext().vp2px(point.x), this.getUIContext().vp2px(point.y));
           }
         })
-      if (this.launcherOpen && !this.showLauncher && this.policyReady && !this.bundledPak &&
-          (this.needsPak || this.message.length > 0)) {
-        Column({ space: 12 }) {
-          Text(this.message || '请选择与本版本配套的 main.pak64。').fontColor(Color.White)
-          Button('导入 main.pak64').enabled(!this.importingPak).onClick(() => this.importPak())
-        }.padding(20)
-      } else if (this.showLauncher && this.launcherOpen && this.savePanel) {
+      if (this.launcherOpen && this.savePanel) {
         this.SaveManager()
-      } else if (this.showLauncher && this.launcherOpen) {
+      } else if (this.launcherOpen) {
         Scroll() {
           Column({ space: 12 }) {
             Image($r('app.media.startIcon')).width(48).height(48).borderRadius(11)

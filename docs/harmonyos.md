@@ -33,4 +33,4 @@ python tools/stage-harmonyos.py --output out/harmony-package --ndk <native-sdk> 
 
 带资源时加 `--pak <main.pak64>`。普通 600p 可为两个 ABI 各加一个 `--legacy-runtime ABI=<build>`。图标目录需包含 `foreground.png`、`background.png` 和 `startIcon.png`。脚本会将两套 ABI 放入同一个 DevEco 工程，签名可在生成目录中用 DevEco Studio 配置。
 
-手机和平板提供启动器和 DAT64 存档工具，PC 在资源齐全时直接启动。内置资源、签名配置和原生构建产物保存在本地。
+手机、平板和 PC 都从启动器进入游戏，也可以在启动器内打开 DAT64 存档工具。具备兼容库的普通 600p 包可在启动器内选择 Vulkan 1.0 或 1.3。内置资源、签名配置和原生构建产物保存在本地。
