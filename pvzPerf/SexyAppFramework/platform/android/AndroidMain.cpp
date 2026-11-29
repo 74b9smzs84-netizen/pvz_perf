@@ -341,6 +341,8 @@ void android_main(android_app* state) {
             if (!settings.SaveFile(settingsPath)) throw std::runtime_error("Cannot save settings: "+settingsPath);
         }
         app->Init();
+        SetAndroidOutputHeightLimit(600);
+        SetAndroidFrameRatePreference(static_cast<float>(app->mFrameTiming.mTargetFps));
         started = true;
         app->Start();
         app->Shutdown();

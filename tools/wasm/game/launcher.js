@@ -90,7 +90,7 @@ if(!fixedMobileRate)import('./frame-rate.js').then(({createFrameRateObserver})=>
  });
 });
 function startFps(){const label=document.getElementById("game-fps");clearInterval(fpsTimer);fpsTimer=0;label.hidden=!showFps.checked;if(label.hidden)return;let time=performance.now(),draws=Module._pvz_web_draws();fpsTimer=setInterval(()=>{const now=performance.now(),next=Module._pvz_web_draws();label.textContent="FPS "+((next-draws)*1000/(now-time)).toFixed(1);time=now;draws=next},1000)}
-let runtimeReady=false,running=false,formEdited=false,refreshRate=60,resizeScheduled=false,lastWidth=0;
+let runtimeReady=false,running=false,formEdited=false,refreshRate=60,resizeScheduled=false,lastWidth=0,lastHeight=0;
 function readPreferences(){try{return JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{return {}}}
 function normalizePreferences(value){
  const finite=(x,fallback)=>Number.isFinite(Number(x))?Number(x):fallback;
@@ -187,9 +187,12 @@ function fitCanvas(){
  const p=preferences(),w=stage.clientWidth,h=playing?stage.clientHeight:Math.max(1,innerHeight-document.querySelector('header').offsetHeight-document.querySelector('footer').offsetHeight);
  const view=viewportFor(mobile&&!playing?Math.max(w,h):w,mobile&&!playing?Math.min(w,h):h,p.aspect,running&&Module.pvzLandscapeActive?890:800);
  canvas.style.width=`${view.cssWidth}px`;canvas.style.height=`${view.cssHeight}px`;
- Module.pvzViewport={width:view.width,height:view.height};
+ const dpr=devicePixelRatio||1;
+ const scale=Math.min(1,view.cssWidth*dpr/view.width,view.cssHeight*dpr/view.height);
+ const pixelWidth=Math.max(1,Math.floor(view.width*scale)),pixelHeight=Math.max(1,Math.floor(view.height*scale));
+ Module.pvzViewport={width:view.width,height:view.height,pixelWidth,pixelHeight};
  document.getElementById('viewport-info').textContent=`${view.width} × 600 · ${(view.width/600).toFixed(2)}:1`;
- if(running&&runtimeReady&&lastWidth!==view.width){Module._pvz_web_resize(view.width,view.height);lastWidth=view.width}
+ if(running&&runtimeReady&&(lastWidth!==pixelWidth||lastHeight!==pixelHeight)){Module._pvz_web_resize(pixelWidth,pixelHeight);lastWidth=pixelWidth;lastHeight=pixelHeight}
  return view;
 }
 function scheduleResize(){if(!resizeScheduled){resizeScheduled=true;requestAnimationFrame(fitCanvas)}}
@@ -279,27 +282,6 @@ async function installBaseline(){
  await syncSaves();
 }
 function syncSaves(reconcile=false){return (reconcile?localSaveStorage.sync():localSaveStorage.flush()).then(()=>{document.getElementById('save-local').hidden=true;document.getElementById('local-save-status').textContent='本地存档已写入浏览器'},error=>{document.getElementById('save-local').hidden=false;document.getElementById('local-save-status').textContent='本地保存失败：'+error.message+'。请重试，不要刷新页面。';throw error})}
-// DFU runs in a standalone wasm32 worker before the game starts. Stage every
-// replacement before touching MEMFS, then persist once. It never calls the game.
-async function fixLocalLevelSaves(){
- const fs=Module.FS,replacements=[];
- const {runSaveTool}=await saveToolsReady;
- for(const name of fs.readdir(saveRoot)){
-  const match=/^game[1-9]\d*_(\d+)\.dat64$/.exec(name);
-  if(!match)continue;
-  const header=new Uint8Array(48),stream=fs.open(saveRoot+'/'+name,'r');let count;
-  try{count=fs.read(stream,header,0,header.length,0)}finally{fs.close(stream)}
-  if(count<48||new TextDecoder().decode(header.subarray(0,8))!=='PVZDAT64')continue;
-  if(new DataView(header.buffer).getUint32(8,true)!==4)continue;
-  const bytes=fs.readFile(saveRoot+'/'+name);
-  let result;
-  try{result=await runSaveTool({op:'dfu',mode:Number(match[1])},bytes)}
-  catch(error){throw Error('DFU 处理失败：'+name+'；'+error.message)}
-  if(result.bytes)replacements.push([name,result.bytes]);
- }
- for(const [name,bytes] of replacements)fs.writeFile(saveRoot+'/'+name,bytes);
- if(replacements.length)await syncSaves();
-}
 async function preparePersistentFiles(){
  const {LocalSaveStorage}=await localStorageReady;
  localSaveStorage=new LocalSaveStorage(Module.FS,{legacyFileSystem:Module.IDBFS,report:message=>{document.getElementById('save-local').hidden=false;document.getElementById('local-save-status').textContent=message}});
@@ -316,7 +298,6 @@ async function preparePersistentFiles(){
  lineupStorage=new LineupStorage(localStorage,{cloudEnabled:!webConfig.bypassBilibiliChecks,remote:()=>progressStorage.remote(),report:lineupStatus,uploadState:cloudUploadState});
  await lineupStorage.prepare();
  if(webConfig.bypassBilibiliChecks&&!Module.FS.analyzePath(saveRoot+'/users.dat').exists)await installBaseline();
- try{await fixLocalLevelSaves()}finally{(await saveToolsReady).releaseSaveTools()}
  progressStorage.watchProfileWrites();
 }
 const rewardStatus=document.getElementById('reward-status');
@@ -443,8 +424,7 @@ form.addEventListener('submit',async event=>{
   document.documentElement.classList.add('playing');document.body.classList.add('playing');window.scrollTo(0,0);fitCanvas();
   await synchronizeProgress();
   await startupDeadline(saveSettings(p),'保存启动设置');
-  try{await fixLocalLevelSaves()}finally{(await saveToolsReady).releaseSaveTools()}
-  running=true;if(!webConfig.bypassBilibiliChecks)void import('./rewards.js').then(m=>m.setToyPlaying(true)).then(scheduleSettledResize);lastWidth=Module.pvzViewport.width;stage.classList.add('running');
+  running=true;if(!webConfig.bypassBilibiliChecks)void import('./rewards.js').then(m=>m.setToyPlaying(true)).then(scheduleSettledResize);lastWidth=Module.pvzViewport.pixelWidth;lastHeight=Module.pvzViewport.pixelHeight;stage.classList.add('running');
   for(const input of form.elements)input.disabled=true;
   fitCanvas();canvas.focus({preventScroll:true});scheduleSettledResize();startFps();setStartupPhase('初始化窗口与图形');
   startupMonitor?.stop();

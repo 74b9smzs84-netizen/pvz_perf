@@ -52,6 +52,8 @@ void SexyAppBase::MakeWindow()
         .clipped = VK_TRUE
     };
 #if defined(__ANDROID__)
+    if (AndroidFrameTimelineAvailable())
+        init.desiredPresentTime = &TakeAndroidDesiredPresentTime;
 #if defined(PVZ_ANDROID_HDR_TEST)
     mScaleHDREnabled=true;
     mScaleHDRPaperWhite=80.0f;

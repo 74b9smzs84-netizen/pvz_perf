@@ -415,7 +415,7 @@ static void SubmitTextureTriangleBatch(size_t triangleCount,VertexAt vertexAt,
 			(tint&0xff)/255.0f,((tint>>24)&0xff)/255.0f,
 			source.u,source.v,slot,sampler};
 	}
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
+#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
     if constexpr (Quads) {
         const auto blend=gGpuCurrentDrawMode==1 ? GpuBlend::Additive :
             gGpuCurrentDrawMode==2 ? GpuBlend::Opaque : GpuBlend::Normal;
@@ -450,7 +450,7 @@ static void SubmitSolidTriangles(std::span<const SolidPoint> points, const Color
         return result;
     };
 
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU)
+#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU)
     if constexpr (Type != PRIMITIVE_TRIANGLELIST)
     {
         if (points.size() == 4)
@@ -498,7 +498,7 @@ static void SubmitSolidTriangles(std::span<const SolidPoint> points, const Color
 }
 
 static void SubmitTextureQuad(const SexyVector2 (&points)[4], const TextureRegion& source,
-	const Color& color, GpuTexture* texture, const Rect* clip)
+	const Color& color, GpuTexture* texture, const Rect* clip, bool linearFilter)
 {
 	if (!gGpuRenderer || (clip && (clip->mWidth <= 0 || clip->mHeight <= 0))) return;
 	// Decode the uniform tint once, preserving the existing packed-color semantics.
@@ -508,8 +508,8 @@ static void SubmitTextureQuad(const SexyVector2 (&points)[4], const TextureRegio
 	const float blue = (packed & 0xff) / 255.0f;
 	const float alpha = ((packed >> 24) & 0xff) / 255.0f;
 	const uint32_t slot = GpuRenderer::SlotOf(texture) | CombinedImageSamplingFlags();
-	const uint32_t sampler = (gLinearFilter ? 1u : 0u) | (RenderInterface::sSamplerAddressWrap ? 2u : 0u);
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
+	const uint32_t sampler = (linearFilter ? 1u : 0u) | (RenderInterface::sSamplerAddressWrap ? 2u : 0u);
+#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
 	// Preserve the previous strip/fan diagonal, including non-parallelogram UVs.
 	static constexpr unsigned int order[2][4]{{0,1,2,3},{1,3,0,2}};
 	GpuVertex vertices[4];
@@ -525,19 +525,20 @@ static void SubmitTextureQuad(const SexyVector2 (&points)[4], const TextureRegio
 			(index & 2) ? source.mU1 : source.mU0, (index & 1) ? source.mV1 : source.mV0,
 			slot, sampler};
 	}
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
+#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
 	GpuClip nativeClip{};
 	if (clip) nativeClip = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
 	const auto blend = gGpuCurrentDrawMode == 1 ? GpuBlend::Additive :
 		gGpuCurrentDrawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
-	gGpuRenderer->SubmitQuads(vertices,texture,gLinearFilter,RenderInterface::sSamplerAddressWrap,
+	gGpuRenderer->SubmitQuads(vertices,texture,linearFilter,RenderInterface::sSamplerAddressWrap,
 		blend,clip ? &nativeClip : nullptr);
 #else
-	SubmitNativeTriangles(vertices,texture,gLinearFilter,-1,clip);
+	SubmitNativeTriangles(vertices,texture,linearFilter,-1,clip);
 #endif
 }
 
-void TextureSource::Blt(float theX, float theY, const TextureRegion& theSrcRect, const Color& theColor) const
+void TextureSource::Blt(float theX, float theY, const TextureRegion& theSrcRect, const Color& theColor,
+	bool linearFilter) const
 {
 	TextureSamplingScope sampling(mSamplingFlags);
 	if(theSrcRect.mWidth<=0 || theSrcRect.mHeight<=0)
@@ -545,7 +546,7 @@ void TextureSource::Blt(float theX, float theY, const TextureRegion& theSrcRect,
 	const float right=theX+theSrcRect.mWidth;
 	const float bottom=theY+theSrcRect.mHeight;
 	const SexyVector2 points[4]{{theX,theY},{theX,bottom},{right,theY},{right,bottom}};
-	SubmitTextureQuad(points,theSrcRect,theColor,mTexture,nullptr);
+	SubmitTextureQuad(points,theSrcRect,theColor,mTexture,nullptr,linearFilter);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -567,7 +568,7 @@ void TextureSource::BltTransformed(const SexyMatrix3 &theTrans, const TextureReg
 		point.x+=theX;
 		point.y+=theY;
 	}
-	SubmitTextureQuad(p,theSrcRect,theColor,mTexture,theClipRect);
+	SubmitTextureQuad(p,theSrcRect,theColor,mTexture,theClipRect,gLinearFilter);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -862,8 +863,10 @@ void RenderInterface::Blt(Image* theImage, float theX, float theY, const Rect& t
 
 	gGpuCurrentDrawMode = theDrawMode;
 
+	// Image::Blt supplies integer target coordinates and an exact texel crop.
+	// Image::BltF requests linear sampling for floating-point placement.
 	TextureSource{texture,theImage->mGpuSamplingFlags}.Blt(
-		theX,theY,PixelSourceToUv(theSrcRect,theImage->mWidth,theImage->mHeight),theColor);
+		theX,theY,PixelSourceToUv(theSrcRect,theImage->mWidth,theImage->mHeight),theColor,linearFilter);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1210,7 +1213,7 @@ void RenderInterface::DrawTrianglesTex(std::span<const std::array<TriVertex,3>> 
 		RGBA_MAKE(color.mRed,color.mGreen,color.mBlue,color.mAlpha),tx,ty,clip);
 }
 
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
+#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
 void RenderInterface::DrawQuadsTex(std::span<const std::array<TriVertex,4>> quads,
     const Color& color,int drawMode,const TextureSource& source,float tx,float ty,bool blend,const Rect* clip)
 {
