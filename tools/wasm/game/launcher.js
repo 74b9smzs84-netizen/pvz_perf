@@ -78,6 +78,26 @@ const saveRoot='/persist/development-v331';
 const storageKey='pvz_perf_web_launcher_v1';
 // Distribution policy is read once, outside the game loop and user preferences.
 const webConfig=window.PVZWebConfig;
+
+void import('./runtime-selection.js').then(({highResolutionLink})=>{
+ const hdUrl=highResolutionLink(webConfig);
+ if(hdUrl){
+  const link=document.getElementById('high-resolution');
+  link.href=hdUrl;
+  link.hidden=false;
+  const target=new URL(hdUrl);
+  const slug=target.hostname==='www.bilibili.com' && /^\/toy\/([\w-]+)\/index\.html$/.exec(target.pathname)?.[1];
+  if(slug)link.onclick=async event=>{
+   if(webConfig.bypassBilibiliChecks||typeof globalThis.toy?.navigate!=='function')return;
+   event.preventDefault();
+   try{await globalThis.toy.navigate({type:'toy',id:slug})}
+   catch{
+    link.onclick=null;
+    document.getElementById('reward-status').textContent='请再次点击“高清版”，使用网页链接进入。';
+   }
+  };
+ }
+});
 if(typeof webConfig?.bypassBilibiliChecks!=='boolean')throw Error('缺少有效的 web-config.js 配置');
 const fixedMobileRate=mobileUA&&!webConfig.bypassBilibiliChecks;
 let fpsTimer=0;
@@ -444,7 +464,7 @@ form.addEventListener('submit',async event=>{
 window.addEventListener('error',event=>showError(event.error||event.message));window.addEventListener('unhandledrejection',event=>showError(event.reason));
 async function boot(){
  const config=window.PVZGraphicsConfig||{webgpu:false};
- const {supportsMemory64,supportsSimd128,memoryModels,selectMemoryModel,runtimeStem,highResolutionLink}=await import('./runtime-selection.js');
+ const {supportsMemory64,supportsSimd128,memoryModels,selectMemoryModel,runtimeStem}=await import('./runtime-selection.js');
  const memorySupported=supportsMemory64(),simdSupported=supportsSimd128(),models=memoryModels(config,memorySupported,simdSupported);
  Module.pvzSimdSupported=simdSupported;
  let savedMemory=null;try{savedMemory=localStorage.getItem('pvz_wasm_memory_override')}catch{}
@@ -472,29 +492,6 @@ async function boot(){
  dropdown.replaceChildren(new Option('正在检测图形接口…',''));dropdown.disabled=true;
  const {detectGraphics,capabilityText,prepareWebGLContext}=await import('./graphics.js');
  const capabilities=await detectGraphics(navigator.gpu,{webgpu:config.webgpu&&(!config.simd128||simdSupported),webgl:!config.webgpu||config.fallback,gameCanvas:canvas});
- // Reuse the normal WebGPU probe. A WebGL-only distribution may probe HD
- // separately without changing its available game runtimes or delaying startup.
- if(highResolutionLink(webConfig,memorySupported,simdSupported,true)){
-  const showHD=report=>{
-   const url=highResolutionLink(webConfig,memorySupported,simdSupported,report.webgpu);
-   if(!url)return;
-   const link=document.getElementById('high-resolution');
-   link.href=url;
-   link.hidden=false;
-   const target=new URL(url);
-   const slug=target.hostname==='www.bilibili.com' && /^\/toy\/([\w-]+)\/index\.html$/.exec(target.pathname)?.[1];
-   if(slug)link.onclick=event=>{
-    if(webConfig.bypassBilibiliChecks||typeof globalThis.toy?.navigate!=='function')return;
-    event.preventDefault();
-    globalThis.toy.navigate({type:'toy',id:slug}).catch(()=>{
-     link.onclick=null;
-     document.getElementById('reward-status').textContent='请再次点击“高清版”，使用网页链接进入。';
-    });
-   };
-  };
-  if(config.webgpu)showHD(capabilities);
-  else void detectGraphics(navigator.gpu,{webgpu:true,webgl:false}).then(showHD).catch(()=>{});
- }
  document.getElementById('graphics-capabilities').textContent=capabilityText(capabilities);
  Module.pvzGraphicsCapabilities=capabilities;
  const available=[['webgpu','WebGPU'],['webgl','WebGL 2']].filter(([name])=>capabilities[name]&&!(name==='webgpu'&&config.webgpuMemory64Only&&memoryModel!=='wasm64'));
