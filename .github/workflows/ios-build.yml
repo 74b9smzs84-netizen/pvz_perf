@@ -8,7 +8,7 @@ permissions:
 jobs:
   ios:
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -26,7 +26,7 @@ jobs:
           out/vcpkg/bootstrap-vcpkg.sh -disableMetrics
           curl -fLsS --retry 3 https://www.un4seen.com/files/bass24-ios.zip -o /tmp/bass-ios.zip
           unzip -qo /tmp/bass-ios.zip -d out/bass
-          export IPHONEOS_DEPLOYMENT_TARGET=18.0
+          export IPHONEOS_DEPLOYMENT_TARGET=17.0
           mkdir -p out/triplets
           cp out/vcpkg/triplets/community/arm64-ios.cmake out/triplets/arm64-ios.cmake
           printf 'set(VCPKG_OSX_DEPLOYMENT_TARGET "%s")\n' "$IPHONEOS_DEPLOYMENT_TARGET" >> out/triplets/arm64-ios.cmake
