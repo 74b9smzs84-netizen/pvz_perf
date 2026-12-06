@@ -174,7 +174,7 @@ bool ShowNativeErrorDialog(const char* msg,const char* title){
     pick=[UIButton buttonWithType:UIButtonTypeSystem];[pick setTitle:@"从文件导入 main.pak64" forState:UIControlStateNormal];[pick addTarget:self action:@selector(selectFile) forControlEvents:UIControlEventTouchUpInside];
     play=[UIButton buttonWithType:UIButtonTypeSystem];[play setTitle:@"开始游戏" forState:UIControlStateNormal];[play addTarget:self action:@selector(startGame) forControlEvents:UIControlEventTouchUpInside];
     id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
-    const BOOL supported = [gpu supportsFamily:MTLGPUFamilyApple5];
+    const BOOL supported = [gpu supportsFamily:MTLGPUFamilyApple4];
     BOOL bundled = [NSBundle.mainBundle URLForResource:@"main" withExtension:@"pak64"] != nil;
     if (bundled) {
         message.text = @"游戏资源已就绪";
