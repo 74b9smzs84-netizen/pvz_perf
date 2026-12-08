@@ -232,7 +232,26 @@ bool ShowNativeErrorDialog(const char* msg,const char* title){
     NSString* pak=gameArchive().path;setenv("PVZ_IOS_PAK",pak.fileSystemRepresentation,1);
     [self performSelector:@selector(runGame) withObject:nil afterDelay:0.05];
 }
-- (void)runGame {PvzIosRun(0,nullptr);message.text=@"本次游戏已结束，请重新打开应用。";}
+- (void)runGame {
+    #include <exception>
+    #include <stdexcept>
+    NSString* fail=nil;
+    @try {
+        try { PvzIosRun(0,nullptr); message.text=@"本次游戏已结束，请重新打开应用。"; }
+        catch (const std::exception& e) { fail=[NSString stringWithFormat:@"C++异常: %s", e.what()]; }
+        catch (...) { fail=@"未知C++异常"; }
+    } @catch (NSException* e) { fail=[NSString stringWithFormat:@"%@: %@", e.name, e.reason]; }
+    if (!fail) return;
+    NSLog(@"PVZFAIL %@", fail);
+    [fail writeToFile:[documents() URLByAppendingPathComponent:@"fail.txt"].path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    UIWindow* w=[[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    w.windowLevel=UIWindowLevelAlert+1;
+    UIViewController* vc=[UIViewController new];
+    w.rootViewController=vc; [w makeKeyAndVisible];
+    UIAlertController* a=[UIAlertController alertControllerWithTitle:@"启动失败" message:fail preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleCancel handler:nil]];
+    [vc presentViewController:a animated:YES completion:nil];
+}
 - (BOOL)prefersStatusBarHidden{return YES;}
 @end
 @interface GameDelegate : UIResponder <UIApplicationDelegate>
